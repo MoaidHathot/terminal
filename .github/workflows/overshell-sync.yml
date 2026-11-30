@@ -121,7 +121,7 @@ jobs:
           else
             echo "PR #$existing already open for $BRANCH; updated by the push"
           fi
-          gh workflow run overshell-ci.yml --ref "$BRANCH"
+          gh workflow run overshell-ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
 
       - name: Report a conflict
         if: steps.target.outputs.uptodate != 'true' && steps.rebase.outputs.conflict == 'true'
