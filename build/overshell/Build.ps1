@@ -11,7 +11,7 @@
 
       1. find Visual Studio (vswhere) and its MSBuild;
       2. point vcpkg at the Visual Studio copy (VCPKG_ROOT), or bootstrap one under dep/vcpkg;
-      3. pin VCToolsVersion to the newest installed toolset (build/scripts/Set-LatestVCToolsVersion.ps1);
+      3. select the supported VCToolsVersion (14.51 for x64 Release on this servicing branch);
       4. restore: build/packages.config, the solution, dep/nuget/packages.config - into .\packages,
          as NuGet.Config says;
       5. msbuild OpenConsole.slnx for the solution targets Terminal\Control\TerminalControl and,
@@ -27,6 +27,9 @@
 .PARAMETER Wpf
     Also build the managed WPF assembly (platform-neutral; one build is enough per package).
 
+.PARAMETER InstallToolset
+    Allow a disposable GitHub-hosted build runner to install the x64 14.51 toolset side by side.
+
 .PARAMETER BinLog
     Where to write the MSBuild binary log (default: msbuild-<Platform>.binlog in the repo root).
 
@@ -40,6 +43,7 @@ param(
     [ValidateSet('x64', 'ARM64')] [string] $Platform = 'x64',
     [ValidateSet('Release', 'Debug')] [string] $Configuration = 'Release',
     [switch] $Wpf,
+    [switch] $InstallToolset,
     [switch] $SkipRestore,
     [string] $BinLog,
     [string] $Version
@@ -112,16 +116,36 @@ if ($vcpkgVs) {
 # No telemetry from a CI box.
 $env:VCPKG_DISABLE_METRICS = '1'
 
-# ---- 3. VCToolsVersion (Set-LatestVCToolsVersion.ps1, minus the ##vso) --------------------------
-$instances = [xml](& $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -include packages -format xml)
-$toolsCore = $instances.instances.instance.packages.package | Where-Object { $_.id -eq 'Microsoft.VisualCpp.Tools.Core' } | Select-Object -First 1
+# ---- 3. VCToolsVersion --------------------------------------------------------------------------
+# microsoft/terminal#21082: 14.52 emitted unguarded AVX instructions on x64.
+# Upstream pinned its pipeline image (#21098); GitHub runners need the matching
+# compiler explicitly. Don't silently substitute the runner's default compiler.
 $vcToolsRoot = Join-Path $vsRoot 'VC\Tools\MSVC'
-$vcToolsVersion = $toolsCore.version
-if (-not $vcToolsVersion -or -not (Test-Path (Join-Path $vcToolsRoot $vcToolsVersion))) {
-    $vcToolsVersion = (Get-ChildItem $vcToolsRoot -Directory | ForEach-Object { [Version] $_.Name } | Sort-Object -Descending | Select-Object -First 1).ToString(3)
+$pin = $Platform -eq 'x64' -and $Configuration -eq 'Release'
+function Find-Compiler {
+    Get-ChildItem -LiteralPath $vcToolsRoot -Directory | Where-Object {
+        (!$pin -or $_.Name -like '14.51.*') -and (Test-Path (Join-Path $_.FullName "bin\Hostx64\$Platform\cl.exe"))
+    } | Sort-Object { [Version]$_.Name } -Descending | Select-Object -First 1 -ExpandProperty Name
+}
+$vcToolsVersion = Find-Compiler
+$component = 'Microsoft.VisualStudio.Component.VC.14.51.x86.x64'
+if (!$vcToolsVersion -and $pin -and $InstallToolset -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+    Step "Install $component on the runner"
+    $setup = Join-Path (Split-Path $vswhere) 'setup.exe'
+    $installer = Start-Process -FilePath $setup -ArgumentList "modify --installPath `"$vsRoot`" --add $component --quiet --norestart --noUpdateInstaller" -Wait -PassThru
+    if ($installer.ExitCode -notin 0,3010) { throw "Visual Studio installer failed: $($installer.ExitCode)" }
+    $vcToolsVersion = Find-Compiler
+}
+if (!$vcToolsVersion) {
+    if ($pin) { throw "Install MSVC v14.51 for x64/x86 ($component) in Visual Studio Installer; see microsoft/terminal#21082." }
+    throw "Missing $Platform compiler in $vcToolsRoot"
 }
 $env:VCToolsVersion = $vcToolsVersion
 Step "VCToolsVersion: $vcToolsVersion"
+$compilerProps = @("/p:VCToolsVersion=$vcToolsVersion")
+if ($pin) {
+    $compilerProps += '/p:VcpkgAdditionalInstallOptions=--x-feature=terminal --overlay-triplets="' + (Join-Path $PSScriptRoot 'triplets') + '"'
+}
 
 # ---- 4. restore (steps-restore-nuget.yml) --------------------------------------------------------
 # Every restore reads the repository's NuGet.Config and nothing else: a developer box whose global
@@ -131,7 +155,7 @@ Step "VCToolsVersion: $vcToolsVersion"
 # which makes that file the whole configuration (the same as `dotnet restore --configfile`).
 $nugetConfig = Join-Path $repo 'NuGet.Config'
 $packages = Join-Path $repo 'packages'
-if ($SkipRestore -and -not (Test-Path (Join-Path $packages 'Microsoft.Windows.ImplementationLibrary.*'))) {
+if ($SkipRestore -and -not (Test-Path (Join-Path $packages 'Microsoft.Windows.CppWinRT.*'))) {
     throw "-SkipRestore, but $packages has no restored packages yet; run once without it."
 }
 if (-not $SkipRestore) {
@@ -152,7 +176,7 @@ if (-not $SkipRestore) {
     & $nuget.Source restore dep/nuget/packages.config -ConfigFile $nugetConfig -PackagesDirectory $packages -NonInteractive
     if ($LASTEXITCODE -ne 0) { throw "nuget restore dep/nuget/packages.config failed ($LASTEXITCODE)" }
     Step "msbuild /t:Restore ($Platform $Configuration)"
-    & $msbuild OpenConsole.slnx /t:Restore /p:Configuration=$Configuration /p:Platform=$Platform "/p:RestoreConfigFile=$nugetConfig" /m /nologo /v:m /nr:false
+    & $msbuild OpenConsole.slnx /t:Restore /p:Configuration=$Configuration /p:Platform=$Platform @compilerProps "/p:RestoreConfigFile=$nugetConfig" /m /nologo /v:m /nr:false
     if ($LASTEXITCODE -ne 0) { throw "solution restore failed ($LASTEXITCODE)" }
 }
 
@@ -170,7 +194,7 @@ if ($Version) {
     )
 }
 Step "msbuild /t:$($targets -join ';') ($Platform $Configuration$(if ($Version) { ", $Version" }))"
-& $msbuild OpenConsole.slnx "/t:$($targets -join ';')" /p:Configuration=$Configuration /p:Platform=$Platform /p:WindowsTerminalBranding=Dev /p:PGOBuildMode=None @versionProps /m /nologo /v:m /nr:false "/bl:$BinLog"
+& $msbuild OpenConsole.slnx "/t:$($targets -join ';')" /p:Configuration=$Configuration /p:Platform=$Platform /p:WindowsTerminalBranding=Dev /p:PGOBuildMode=None @compilerProps @versionProps /m /nologo /v:m /nr:false "/bl:$BinLog"
 if ($LASTEXITCODE -ne 0) { throw "build failed ($LASTEXITCODE); see $BinLog" }
 
 # ---- outputs -------------------------------------------------------------------------------------

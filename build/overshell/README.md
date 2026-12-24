@@ -39,6 +39,9 @@ premultiplication fix - a translucent body is the theme's colour, not a red one)
 `1.26.260930.4` adds read-only live composition mirrors and styled viewport snapshots.
 `1.26.260930.5` fixes the optimized Sixel palette lookup crash and gates releases
 on native image regression checks in both opaque and composed hosts.
+`1.26.261109.1` follows `v1.26.3133.0`. `1.26.261221.1` follows the December
+servicing release [v1.26.3552.0](https://github.com/microsoft/terminal/releases/tag/v1.26.3552.0),
+keeping the checked palette lookup alongside the new Sixel buffer handling.
 
 ## The patch series
 
@@ -144,6 +147,13 @@ is missing:
 & 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\setup.exe' modify --installPath 'C:\Program Files\Microsoft Visual Studio\18\Enterprise' --add Microsoft.VisualStudio.ComponentGroup.UWP.VC --passive --norestart
 ```
 
+For this base install **MSVC Build Tools v14.51 for x64/x86**
+(`Microsoft.VisualStudio.Component.VC.14.51.x86.x64`) in VS 2026 as well. The
+x64 Release configuration uses that toolset for both vcpkg and MSBuild. This
+matches Microsoft's [non-AVX compatibility fix](https://github.com/microsoft/terminal/issues/21082).
+The CI and release workflows request the side-by-side component on disposable
+GitHub runners. On developer machines a missing compiler is reported before restore.
+
 ```powershell
 ./build/overshell/Build.ps1 -Platform x64 -Wpf       # bin\x64\Release\Microsoft.Terminal.Control\, bin\...\WpfTerminalControl\
 ./build/overshell/Build.ps1 -Platform ARM64
@@ -162,7 +172,7 @@ packages to feeds of its own does not break the WPF project's restore.
 
 `Build.ps1` is a port of the `buildWPF` path of upstream's Azure Pipelines job
 (`build/pipelines/templates-v2/job-build-project.yml`): vcpkg from Visual Studio, `VCToolsVersion`
-pinned to the newest installed toolset, the three restores, then
+pinned to the selected compiler, the three restores, then
 `msbuild OpenConsole.slnx /t:Terminal\Control\TerminalControl;Terminal\wpf\WpfTerminalControl`.
 
 ## Signing

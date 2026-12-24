@@ -19,6 +19,13 @@ Native symbols (`Microsoft.Terminal.Control.pdb`, ~80 MB per platform) are not i
 they are attached to the matching GitHub release at
 https://github.com/MoaidHathot/terminal/releases.
 
+## 1.26.261221.1: Windows Terminal December servicing
+
+Based on [Windows Terminal Preview v1.26.3552.0](https://github.com/microsoft/terminal/releases/tag/v1.26.3552.0).
+Includes the upstream VT and Sixel fixes and preserves the fork's checked
+palette lookup, transparency, composition mirrors and snapshots. The x64 Release
+build pins MSVC 14.51 for compatibility with older processors.
+
 ## 1.26.260930.5: Sixel crash fix
 
 Fix a native termination when applications display Sixel images, including the portrait
@@ -35,7 +42,7 @@ its original grid. Styled viewport snapshots retain colours, formatting and wide
 widths for opaque terminals. The [preview ABI](https://github.com/MoaidHathot/terminal/blob/overshell/build/overshell/PREVIEWS.md)
 describes lifetime, threading and snapshot validation.
 
-AI assistance was used for the fork-specific implementation and automated validation. The
+AI assistance was used for the fork-specific implementation, December sync and automated validation. The
 fork's maintainer explicitly authorized publication under its contribution policy.
 
 Licence: MIT, as upstream. Not affiliated with Microsoft; Windows Terminal is a trademark of

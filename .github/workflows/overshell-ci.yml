@@ -124,7 +124,7 @@ jobs:
             vcpkg-${{ matrix.platform }}-
 
       - name: Build (native${{ matrix.platform == 'x64' && ' + WPF' || '' }})
-        run: ./build/overshell/Build.ps1 -Platform ${{ matrix.platform }} ${{ matrix.platform == 'x64' && '-Wpf' || '' }}
+        run: ./build/overshell/Build.ps1 -Platform ${{ matrix.platform }} ${{ matrix.platform == 'x64' && '-Wpf -InstallToolset' || '' }}
 
       - name: Sixel regression (release DLL, opaque and composed)
         if: matrix.platform == 'x64'
