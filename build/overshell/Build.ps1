@@ -132,7 +132,7 @@ $component = 'Microsoft.VisualStudio.Component.VC.14.51.x86.x64'
 if (!$vcToolsVersion -and $pin -and $InstallToolset -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
     Step "Install $component on the runner"
     $setup = Join-Path (Split-Path $vswhere) 'setup.exe'
-    $installer = Start-Process -FilePath $setup -ArgumentList "modify --installPath `"$vsRoot`" --add $component --quiet --norestart --noUpdateInstaller" -Wait -PassThru
+    $installer = Start-Process -FilePath $setup -ArgumentList "modify --installPath `"$vsRoot`" --add $component --add Microsoft.VisualStudio.Component.VC.14.51.ATL --quiet --norestart --noUpdateInstaller" -Wait -PassThru
     if ($installer.ExitCode -notin 0,3010) { throw "Visual Studio installer failed: $($installer.ExitCode)" }
     $vcToolsVersion = Find-Compiler
 }
@@ -142,10 +142,7 @@ if (!$vcToolsVersion) {
 }
 $env:VCToolsVersion = $vcToolsVersion
 Step "VCToolsVersion: $vcToolsVersion"
-$compilerProps = @("/p:VCToolsVersion=$vcToolsVersion")
-if ($pin) {
-    $compilerProps += '/p:VcpkgAdditionalInstallOptions=--x-feature=terminal --overlay-triplets="' + (Join-Path $PSScriptRoot 'triplets') + '"'
-}
+$compilerProps = @("/p:VCToolsVersion=$vcToolsVersion", '/p:VcpkgManifestInstall=false')
 
 # ---- 4. restore (steps-restore-nuget.yml) --------------------------------------------------------
 # Every restore reads the repository's NuGet.Config and nothing else: a developer box whose global
@@ -179,6 +176,18 @@ if (-not $SkipRestore) {
     & $msbuild OpenConsole.slnx /t:Restore /p:Configuration=$Configuration /p:Platform=$Platform @compilerProps "/p:RestoreConfigFile=$nugetConfig" /m /nologo /v:m /nr:false
     if ($LASTEXITCODE -ne 0) { throw "solution restore failed ($LASTEXITCODE)" }
 }
+
+# vcpkg's nested MSBuild install strips global properties. Resolve the terminal
+# feature explicitly so WIL and the pinned target triplet cannot be lost. The
+# normal MSBuild integration still supplies include and library paths.
+$triplet = $Platform.ToLowerInvariant() + '-windows-static'
+$installed = Join-Path $repo "obj\$Platform\vcpkg"
+Step "Restore vcpkg terminal dependencies ($triplet)"
+$ports = @('install', '--x-wait-for-lock', '--triplet', $triplet, '--x-feature=terminal', "--x-install-root=$installed")
+if ($pin) { $ports += "--overlay-triplets=$PSScriptRoot\triplets" }
+& (Join-Path $env:VCPKG_ROOT 'vcpkg.exe') @ports
+if ($LASTEXITCODE -ne 0) { throw "vcpkg install failed ($LASTEXITCODE)" }
+if (!(Test-Path (Join-Path $installed "$triplet\include\wil\com.h"))) { throw "Missing WIL headers for $triplet" }
 
 # ---- 5. build ------------------------------------------------------------------------------------
 $targets = @('Terminal\Control\TerminalControl')
