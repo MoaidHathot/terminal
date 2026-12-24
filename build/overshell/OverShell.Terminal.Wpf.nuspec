@@ -5,7 +5,8 @@
     <id>OverShell.Terminal.Wpf</id>
     <version>0.0.0</version>
     <authors>MoaidHathot</authors>
-    <description>The Windows Terminal WPF control - Microsoft.Terminal.Wpf (managed HwndHost) and Microsoft.Terminal.Control (the native parser, buffer and AtlasEngine renderer) - built from source by OverShell's fork of microsoft/terminal, for OverShell. The README names the upstream commit it was built from and every patch on top of it.</description>
+    <description>The Windows Terminal WPF control built for OverShell, a programmable, AI-native terminal for Windows. Embed the native parser, text buffer and AtlasEngine renderer in a WPF host, with support for translucent backgrounds and live previews.</description>
+    <icon>overshell.png</icon>
     <license type="expression">MIT</license>
     <projectUrl>https://github.com/MoaidHathot/terminal/tree/overshell/build/overshell</projectUrl>
     <repository type="git" url="https://github.com/MoaidHathot/terminal" branch="overshell" commit="$commit$" />
@@ -25,6 +26,7 @@
     <file src="lib\**" target="lib" />
     <file src="runtimes\**" target="runtimes" />
     <file src="README.md" target="" />
+    <file src="overshell.png" target="" />
     <file src="LICENSE.txt" target="" />
   </files>
 </package>

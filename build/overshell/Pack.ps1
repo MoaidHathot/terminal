@@ -67,6 +67,7 @@ foreach ($platform in $Platforms) {
 }
 
 Copy-Item (Join-Path $PSScriptRoot 'package-readme.md') (Join-Path $staging 'README.md')
+Copy-Item (Join-Path $PSScriptRoot 'overshell.png') $staging
 Copy-Item (Join-Path $repo 'LICENSE') (Join-Path $staging 'LICENSE.txt')
 
 $nuget = Get-Command nuget.exe -ErrorAction SilentlyContinue

@@ -1,5 +1,9 @@
 # OverShell.Terminal.Wpf
 
+This is the **renderer library** for WPF developers. To run the programmable
+Windows terminal and multiplexer, [install OverShell](https://www.nuget.org/packages/OverShell)
+or [download a signed Windows build](https://github.com/MoaidHathot/OverShell/releases/latest).
+
 The Windows Terminal WPF control, built from source by [OverShell's fork of
 microsoft/terminal](https://github.com/MoaidHathot/terminal/tree/overshell) for
 [OverShell](https://github.com/MoaidHathot/OverShell). Two files, the same two the official
