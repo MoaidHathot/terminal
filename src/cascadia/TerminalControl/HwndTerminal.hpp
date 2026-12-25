@@ -89,6 +89,9 @@ __declspec(dllexport) HRESULT _stdcall TerminalDestroyPreview(uint64_t token);
 // and UTF-16 text. Colours are COLORREF; flags are bold=1, italic=2, underline=4, strike=8.
 __declspec(dllexport) HRESULT _stdcall TerminalGetPreviewSnapshot(HWND source, _Out_ void** snapshot);
 __declspec(dllexport) void _stdcall TerminalFreePreviewSnapshot(void* snapshot);
+// Owner thread only. S_FALSE means no suitable mark. Free both strings with CoTaskMemFree.
+__declspec(dllexport) HRESULT _stdcall TerminalReadCommand(HWND source, _Out_ uint32_t* code, _Outptr_result_maybenull_ wchar_t** line, _Outptr_result_maybenull_ wchar_t** output);
+__declspec(dllexport) HRESULT _stdcall TerminalScrollToPrompt(HWND source, int direction);
 };
 
 struct HwndTerminal : ::Microsoft::Console::Types::IControlAccessibilityInfo
@@ -186,6 +189,7 @@ private:
     friend HRESULT _stdcall TerminalCalculateResize(_In_ void* terminal, _In_ til::CoordType width, _In_ til::CoordType height, _Out_ til::size* dimensions);
     friend void _stdcall TerminalDpiChanged(void* terminal, int newDpi);
     friend void _stdcall TerminalUserScroll(void* terminal, int viewTop);
+    friend HRESULT _stdcall TerminalScrollToPrompt(HWND source, int direction);
     friend const wchar_t* _stdcall TerminalGetSelection(void* terminal);
     friend bool _stdcall TerminalIsSelectionActive(void* terminal);
     friend void _stdcall TerminalSendKeyEvent(void* terminal, WORD vkey, WORD scanCode, WORD flags, bool keyDown);

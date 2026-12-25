@@ -55,6 +55,8 @@ public static class SixelRegression
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void WriteCallback(IntPtr text);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void RegisterWrite(IntPtr terminal, WriteCallback callback);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void Destroy(IntPtr terminal);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int ReadCommand(IntPtr hwnd, out uint code, out IntPtr line, out IntPtr output);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int Jump(IntPtr hwnd, int direction);
 
     public static void Run(string path, uint flags)
     {
@@ -80,6 +82,35 @@ public static class SixelRegression
             Marshal.ThrowExceptionForHR(resize(terminal, 800, 600, out var size));
             register(terminal, callback);
             Console.WriteLine($"Sixel host flags={flags}, grid={size.Width}x{size.Height}");
+
+            var read = Marshal.GetDelegateForFunctionPointer<ReadCommand>(NativeLibrary.GetExport(module, "TerminalReadCommand"));
+            var jump = Marshal.GetDelegateForFunctionPointer<Jump>(NativeLibrary.GetExport(module, "TerminalScrollToPrompt"));
+            void ExpectCommand(uint expected, string command, string result)
+            {
+                int hr = read(hwnd, out uint code, out var line, out var output);
+                try
+                {
+                    if (hr != 0 || code != expected || Marshal.PtrToStringUni(line) != command || Marshal.PtrToStringUni(output) != result)
+                        throw new Exception($"command mismatch: hr={hr}, status={code}, line=<{Marshal.PtrToStringUni(line)}>, output=<{Marshal.PtrToStringUni(output)}>");
+                }
+                finally { Marshal.FreeCoTaskMem(line); Marshal.FreeCoTaskMem(output); }
+            }
+            if (read(hwnd, out _, out _, out _) != 1 || jump(hwnd, -1) != 1 || jump(hwnd, 0) >= 0) throw new Exception("Expected no marks/invalid direction");
+            const string prompt = "\u001b]133;A\aPS> \u001b]133;B\a";
+            send(terminal, prompt + "test\r\n\u001b]133;");
+            send(terminal, "C\a\u001b[31mfailed\u001b[0m\r\nline 2\r\n\u001b]133;D;17\a" + prompt);
+            ExpectCommand(17, "test", "failed\r\nline 2");
+            send(terminal, "quiet\r\n\u001b]133;C\a\u001b]133;D;0\a" + prompt);
+            ExpectCommand(0, "quiet", "");
+            string log = new string('a', size.Width + 4) + "\r\n" + string.Join("\r\n", new string[size.Height + 2]) + "last";
+            send(terminal, "long\r\n\u001b]133;C\a" + log + "\r\n\u001b]133;D;0\a" + prompt);
+            ExpectCommand(0, "long", log);
+            if (jump(hwnd, -1) != 0 || jump(hwnd, 1) != 0) throw new Exception("Prompt scroll failed");
+            send(terminal, "\u001b[?1049h");
+            if (jump(hwnd, -1) != 1 || read(hwnd, out _, out _, out _) != 1) throw new Exception("Main screen visible in alternate buffer");
+            send(terminal, "\u001b[?1049l");
+            ExpectCommand(0, "long", log);
+            Console.WriteLine("PASS  OSC 133, soft wraps, silence, exit status, scrollback, alternate screen");
 
             void Check(string name, params string[] chunks)
             {

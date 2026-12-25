@@ -1389,6 +1389,83 @@ void _stdcall TerminalFreePreviewSnapshot(void* snapshot)
     CoTaskMemFree(snapshot);
 }
 
+// Read marked cells, not an ANSI transcript. Cursor rewrites and soft wraps have
+// already been resolved. Never disturb selection, clipboard or scroll position.
+HRESULT _stdcall TerminalReadCommand(HWND source, uint32_t* code, wchar_t** line, wchar_t** output)
+try
+{
+    RETURN_HR_IF(E_INVALIDARG, !code || !line || !output);
+    *line = nullptr;
+    *output = nullptr;
+    *code = 0;
+    const auto terminal = _GetPreviewSource(source);
+    RETURN_HR_IF(E_INVALIDARG, !terminal);
+    auto data = terminal->GetRenderData();
+    RETURN_HR_IF(E_PENDING, !data);
+    data->LockConsole();
+    const auto unlock = wil::scope_exit([&]() noexcept { data->UnlockConsole(); });
+    const auto& buffer = data->GetTextBuffer();
+    const auto marks = buffer.GetMarkExtents(8);
+    for (auto it = marks.rbegin(); it != marks.rend(); ++it)
+    {
+        if (!it->data.exitCode) continue; // the prompt after D is usually already visible
+        if (!it->commandEnd) return S_FALSE;
+        const auto read = [&](til::point begin, til::point end) {
+            std::wstring text;
+            for (auto y = begin.y; y <= end.y; ++y)
+            {
+                const auto& row = buffer.GetRowByOffset(y);
+                const auto left = y == begin.y ? begin.x : 0;
+                const auto right = y == end.y ? end.x : row.GetReadableColumnCount();
+                const auto last = row.WasWrapForced() ? right : std::min(right, row.GetLastNonSpaceColumn());
+                if (left < last) text.append(row.GetText(left, last));
+                if (y != end.y && !row.WasWrapForced()) text.append(L"\r\n");
+                THROW_HR_IF(E_BOUNDS, text.size() > 2097152);
+            }
+            return text;
+        };
+        const auto split = *it->commandEnd;
+        const auto command = read(it->end, split);
+        auto result = it->outputEnd ? read(split, *it->outputEnd) : std::wstring{};
+        // Enter moved to a fresh row before the shell printed OSC 133;C.
+        if (split.x > 0 && result.starts_with(L"\r\n")) result.erase(0, 2);
+        auto a = wil::make_cotaskmem_string_nothrow(command.c_str());
+        auto b = wil::make_cotaskmem_string_nothrow(result.c_str());
+        RETURN_HR_IF(E_OUTOFMEMORY, !a || !b);
+        *code = *it->data.exitCode;
+        *line = a.release();
+        *output = b.release();
+        return S_OK;
+    }
+    return S_FALSE;
+}
+CATCH_RETURN()
+
+HRESULT _stdcall TerminalScrollToPrompt(HWND source, int direction)
+try
+{
+    const auto host = _GetPreviewSource(source);
+    RETURN_HR_IF(E_INVALIDARG, !host || !host->_terminal || (direction != -1 && direction != 1));
+    auto& terminal = *host->_terminal;
+    const auto lock = terminal.LockForWriting();
+    const auto top = terminal.GetScrollOffset();
+    auto target = top;
+    for (const auto& mark : terminal.GetMarkRows())
+    {
+        if (mark.data.category == MarkCategory::Default) continue;
+        if (direction < 0 && mark.row < top) target = mark.row;
+        if (direction > 0 && mark.row > top)
+        {
+            target = std::min(mark.row, terminal.ViewStartIndex());
+            break;
+        }
+    }
+    if (target == top) return S_FALSE;
+    terminal.UserScrollViewport(target);
+    return S_OK;
+}
+CATCH_RETURN()
+
 // The caller holds the terminal lock. Cells with the default background get the opacity as their
 // alpha (the renderer keeps the default background's alpha when transparency is enabled and forces
 // every other background opaque); a theme change resets the entry, so TerminalSetTheme calls this too.
