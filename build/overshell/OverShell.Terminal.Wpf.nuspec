@@ -5,7 +5,7 @@
     <id>OverShell.Terminal.Wpf</id>
     <version>0.0.0</version>
     <authors>MoaidHathot</authors>
-    <description>The Windows Terminal WPF control built for OverShell, a programmable, AI-native terminal for Windows. Embed the native parser, text buffer and AtlasEngine renderer in a WPF host, with support for translucent backgrounds and live previews.</description>
+    <description>The Windows Terminal WPF control built for OverShell. Embed the native parser, text buffer and AtlasEngine renderer in a WPF host, with support for translucent backgrounds and live previews. For the Windows application, install the OverShell package.</description>
     <icon>overshell.png</icon>
     <license type="expression">MIT</license>
     <projectUrl>https://github.com/MoaidHathot/terminal/tree/overshell/build/overshell</projectUrl>
